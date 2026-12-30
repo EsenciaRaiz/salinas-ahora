@@ -89,14 +89,6 @@ function AvailableAd({ placement }: { placement: 'side' | 'stories' }) {
   </article>;
 }
 
-function cardSummary(value: string) {
-  const text = String(value || '').replace(/\s+/g, ' ').trim();
-  if (text.length <= 145) return text;
-  const firstSentence = text.match(/^.{45,145}?[.!?](?=\s|$)/)?.[0];
-  if (firstSentence) return firstSentence;
-  return `${text.slice(0, 142).replace(/\s+\S*$/, '')}…`;
-}
-
 const dataUrl = 'https://script.google.com/macros/s/AKfycbybDC2YTJj8oqoclwREuMQxFdd8szCNZprb3WAy6gwb4fjH7KnaIdXJExqNe93yFsejiQ/exec';
 const submissionsEndpoint = 'https://script.google.com/macros/s/AKfycbzwe6W8twxuZ41hr2yipctyKBoqXNapkqOBLlXsurCA9aaWrm4RUr1uGYk6hIOTDx8a/exec';
 const businessFormUrl = '/publicar/';
@@ -391,8 +383,9 @@ export default function Home() {
   const [guidePaused, setGuidePaused] = useState(() => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [guideHovered, setGuideHovered] = useState(false);
   const [guideFocused, setGuideFocused] = useState(false);
-  const [guidePageSize, setGuidePageSize] = useState(() => typeof window === 'undefined' ? 4 : window.innerWidth <= 600 ? 1 : window.innerWidth <= 820 ? 2 : window.innerWidth <= 949 ? 3 : 4);
-  useEffect(() => { const update = () => setGuidePageSize(window.innerWidth <= 600 ? 1 : window.innerWidth <= 820 ? 2 : window.innerWidth <= 949 ? 3 : 4); window.addEventListener('resize', update); return () => window.removeEventListener('resize', update); }, []);
+  const [expandedBusinessId, setExpandedBusinessId] = useState<string | null>(null);
+  const [guidePageSize, setGuidePageSize] = useState(() => typeof window === 'undefined' ? 4 : window.innerWidth <= 600 ? 4 : window.innerWidth <= 820 ? 2 : window.innerWidth <= 949 ? 3 : 4);
+  useEffect(() => { const update = () => { setGuidePageSize(window.innerWidth <= 600 ? 4 : window.innerWidth <= 820 ? 2 : window.innerWidth <= 949 ? 3 : 4); setExpandedBusinessId(null); }; window.addEventListener('resize', update); return () => window.removeEventListener('resize', update); }, []);
   const [shareOpen, setShareOpen] = useState(false);
   const [shareMessage, setShareMessage] = useState('');
   const shareBusiness = async (business: Business) => {
@@ -582,8 +575,9 @@ export default function Home() {
   const safeGuidePage = Math.min(guidePage, guidePageCount - 1);
   const displayedGuide = isBusinessSearch ? guideVisible : guideVisible.slice(safeGuidePage * guidePageSize, (safeGuidePage + 1) * guidePageSize);
   useEffect(() => { setGuidePage(0); setFeaturedPage(0); }, [isBusinessSearch, guidePageSize, guideVisible.length, featuredVisible.length]);
-  useEffect(() => { if (isBusinessSearch || exploreMode !== 'negocios' || featuredPaused || featuredHovered || featuredFocused || featuredPageCount < 2) return; const timer = window.setInterval(() => { if (!document.hidden) setFeaturedPage(page => (page + 1) % featuredPageCount); }, 8000); return () => window.clearInterval(timer); }, [isBusinessSearch, exploreMode, featuredPaused, featuredHovered, featuredFocused, featuredPageCount]);
-  useEffect(() => { if (isBusinessSearch || exploreMode !== 'negocios' || guidePaused || guideHovered || guideFocused || guidePageCount < 2) return; const timer = window.setInterval(() => { if (!document.hidden) setGuidePage(page => (page + 1) % guidePageCount); }, 4000); return () => window.clearInterval(timer); }, [isBusinessSearch, exploreMode, guidePaused, guideHovered, guideFocused, guidePageCount]);
+  useEffect(() => { setExpandedBusinessId(null); }, [guidePage, featuredPage, isBusinessSearch, exploreMode, query, department, locality, category, specialty, filter, onlySaved]);
+  useEffect(() => { if (isBusinessSearch || exploreMode !== 'negocios' || expandedBusinessId || featuredPaused || featuredHovered || featuredFocused || featuredPageCount < 2) return; const timer = window.setInterval(() => { if (!document.hidden) setFeaturedPage(page => (page + 1) % featuredPageCount); }, 8000); return () => window.clearInterval(timer); }, [isBusinessSearch, exploreMode, expandedBusinessId, featuredPaused, featuredHovered, featuredFocused, featuredPageCount]);
+  useEffect(() => { if (isBusinessSearch || exploreMode !== 'negocios' || expandedBusinessId || guidePaused || guideHovered || guideFocused || guidePageCount < 2) return; const timer = window.setInterval(() => { if (!document.hidden) setGuidePage(page => (page + 1) % guidePageCount); }, 4000); return () => window.clearInterval(timer); }, [isBusinessSearch, exploreMode, expandedBusinessId, guidePaused, guideHovered, guideFocused, guidePageCount]);
   const activeAdvertisements=useMemo(()=>advertisements.filter((ad)=>(ad.publicar === undefined || yes(ad.publicar)) && activeByDate({ fecha_inicio: ad.inicio || ad.fecha_inicio, fecha_fin: ad.fin || ad.fecha_fin })).sort((a,b)=>orderOf(a)-orderOf(b)),[advertisements]);
   const adsAt=(placement:AdPlacement)=>activeAdvertisements.filter((ad)=>placementOf(ad)===placement);
   const apexAd=activeAdvertisements.find((ad)=>`${ad.id} ${ad.anunciante} ${ad.titulo}`.toLowerCase().includes('apexmind'));
@@ -658,15 +652,18 @@ export default function Home() {
     const region = business.departamento || business.departamento_region || '';
     const site = websiteUrl(business.sitio_web);
     const logo = driveImage(business.logo_url, 160);
-    return <article className={`business-card ${style.color} ${featured ? 'featured-business' : ''} ${String(business.estilo_tarjeta || '').toLowerCase() === 'editorial' ? 'card-editorial' : ''}`} key={business.id || business.nombre}>
+    const cardId = `business-${featured ? 'featured' : 'guide'}-${String(business.id || index).replace(/[^a-zA-Z0-9_-]/g, '-')}`;
+    const expanded = expandedBusinessId === business.id;
+    return <article className={`business-card ${style.color} ${featured ? 'featured-business' : ''} ${expanded ? 'is-expanded' : ''} ${String(business.estilo_tarjeta || '').toLowerCase() === 'editorial' ? 'card-editorial' : ''}`} key={business.id || business.nombre}>
 
       <BusinessCardPhoto images={images} name={business.nombre} category={business.categoria} altText={business.imagen_descripcion} illustrative={business.imagen_ilustrativa} Icon={Icon} />
       <div className="card-category"><span>{t(business.categoria)}{business.especialidad ? ` · ${business.especialidad}` : ''}</span>{featured && <span className="sponsored"><Star size={13} aria-hidden="true"/> {t("Destacado")}</span>}</div>
       <h3>{logo && <img className="business-logo" src={logo} alt="" loading="lazy" width="36" height="36" />}{business.nombre}</h3>
-      <p>{cardSummary(featured && business.texto_destacado ? business.texto_destacado : coverageOf(business).description)}</p>
-      <div className="hours"><span className={open ? 'open' : 'later'}>{t(open ? 'Abierto ahora' : closed ? 'Cerrado hoy' : known ? 'Cerrado ahora' : 'Horario a consultar')}</span>{known && <strong><Clock3 size={15} /> {hours}</strong>}</div>
+      <p id={`${cardId}-summary`}>{featured && business.texto_destacado ? business.texto_destacado : coverageOf(business).description}</p>
+      <div id={`${cardId}-hours`} className="hours"><span className={open ? 'open' : 'later'}>{t(open ? 'Abierto ahora' : closed ? 'Cerrado hoy' : known ? 'Cerrado ahora' : 'Horario a consultar')}</span>{known && <strong><Clock3 size={15} /> {hours}</strong>}</div>
       <div className="address"><MapPin size={15} /> {[business.zona, region].filter(Boolean).join(' · ') || 'Uruguay'}{coverageOf(business).label && <span className="coverage-label">{coverageOf(business).label}</span>}</div>
-      <div className="card-actions">
+      <button className="card-expand" type="button" aria-expanded={expanded} aria-controls={`${cardId}-summary ${cardId}-hours ${cardId}-actions`} onClick={() => setExpandedBusinessId(expanded ? null : business.id)}>{expanded ? (language === 'en' ? 'Show less' : language === 'pt' ? 'Ver menos' : 'Ver menos') : (language === 'en' ? 'See more' : language === 'pt' ? 'Ver mais' : 'Ver más')}</button>
+      <div id={`${cardId}-actions`} className="card-actions">
         <a className={`details ${!whatsapp && !phone && !site ? 'primary-action' : ''}`} href={businessUrl(business)}>{t("Ver ficha")}</a>
         {whatsapp.length >= 8 && <a className="details whatsapp-action primary-action" href={whatsappContactUrl(whatsapp,business)} onClick={() => recordContact(business,'whatsapp',contact.intent)} title="Se abre WhatsApp con un mensaje que podés completar y enviar." aria-label={`${business.boton_texto || contact.label} a ${business.nombre} por WhatsApp`} target="_blank" rel="noreferrer"><img src="/eventos/whatsapp.svg" alt="" width="17" height="17"/> <span>{shortContact[contact.intent][language]}</span></a>}
         {phone.length >= 8 && <a className={`details ${!whatsapp ? 'primary-action' : ''}`} href={`tel:+${phone}`} onClick={() => recordContact(business,'telefono')}><Phone size={16}/> {t("Llamar")}</a>}
